@@ -1,0 +1,952 @@
+const name_kind = 1
+const number_kind = 2
+const string_kind = 3
+const symbol_kind = 4
+const bad_kind = 5
+const end_kind = 6
+const problem_kind = 7
+
+const number_node = 1
+const variable_node = 2
+const call_node = 3
+const list_node = 4
+const index_node = 5
+const negative_node = 6
+const not_node = 7
+const binary_node = 8
+const assign_node = 9
+const return_node = 10
+const while_node = 11
+const if_node = 12
+const string_node = 13
+
+const straight = 1
+const loop = 2
+
+const no_escape = -1
+
+def reverse_onto(items, tail) {
+    out = tail
+    rest = items
+    while rest != [] {
+        out = cons(car(rest), out)
+        rest = cdr(rest)
+    }
+    return out
+}
+
+def reverse(items) {
+    return reverse_onto(items, [])
+}
+
+def append(left, right) {
+    return reverse_onto(reverse(left), right)
+}
+
+def join(texts) {
+    out = []
+    rest = reverse(texts)
+    while rest != [] {
+        out = append(car(rest), out)
+        rest = cdr(rest)
+    }
+    return out
+}
+
+def separated(texts) {
+    out = []
+    rest = reverse(texts)
+    while rest != [] {
+        if out == [] {
+            out = car(rest)
+        } else {
+            out = join([car(rest), ", ", out])
+        }
+        rest = cdr(rest)
+    }
+    return out
+}
+
+def length(items) {
+    count = 0
+    rest = items
+    while rest != [] {
+        count = count + 1
+        rest = cdr(rest)
+    }
+    return count
+}
+
+def equal(left, right) {
+    a = left
+    b = right
+    while a != [] and b != [] and car(a) == car(b) {
+        a = cdr(a)
+        b = cdr(b)
+    }
+    return a == [] and b == []
+}
+
+def contains(items, item) {
+    rest = items
+    while rest != [] and car(rest) != item {
+        rest = cdr(rest)
+    }
+    return rest != []
+}
+
+def contains_text(texts, text) {
+    rest = texts
+    while rest != [] and not equal(car(rest), text) {
+        rest = cdr(rest)
+    }
+    return rest != []
+}
+
+def drop(items, count) {
+    rest = items
+    left = count
+    while rest != [] and left > 0 {
+        rest = cdr(rest)
+        left = left - 1
+    }
+    return rest
+}
+
+def char_at(source, count) {
+    rest = drop(source, count)
+    if rest == [] {
+        return 0
+    } else {
+        return car(rest)
+    }
+}
+
+def between(items, end) {
+    out = []
+    rest = items
+    while rest != end {
+        out = cons(car(rest), out)
+        rest = cdr(rest)
+    }
+    return reverse(out)
+}
+
+def digits(value) {
+    out = []
+    rest = value
+    while rest > 9 {
+        out = cons('0' + rest % 10, out)
+        rest = rest / 10
+    }
+    return cons('0' + rest, out)
+}
+
+def letter(char) {
+    return char >= 'a' and char <= 'z' or char >= 'A' and char <= 'Z' or char == '_'
+}
+
+def digit(char) {
+    return char >= '0' and char <= '9'
+}
+
+def number(text) {
+    value = 0
+    rest = text
+    while rest != [] {
+        value = value * 10 + car(rest) - '0'
+        rest = cdr(rest)
+    }
+    return value
+}
+
+def escape(char) {
+    if char == 'n' {
+        return '\n'
+    } elif char == 't' {
+        return '\t'
+    } elif char == 'r' {
+        return '\r'
+    } elif char == '\\' or char == '\'' or char == '"' {
+        return char
+    } else {
+        return no_escape
+    }
+}
+
+def word_end(source) {
+    rest = source
+    while rest != [] and (letter(car(rest)) or digit(car(rest))) {
+        rest = cdr(rest)
+    }
+    return rest
+}
+
+def number_end(source) {
+    rest = source
+    while rest != [] and digit(car(rest)) {
+        rest = cdr(rest)
+    }
+    return rest
+}
+
+def line_end(source) {
+    rest = source
+    while rest != [] and car(rest) != '\n' {
+        rest = cdr(rest)
+    }
+    return rest
+}
+
+def lines_between(source, end) {
+    count = 0
+    rest = source
+    while rest != end {
+        if car(rest) == '\n' {
+            count = count + 1
+        }
+        rest = cdr(rest)
+    }
+    return count
+}
+
+def scan_string(source, line) {
+    out = []
+    rest = cdr(source)
+    while rest != [] and car(rest) != '"' {
+        if car(rest) != '\\' {
+            out = cons(car(rest), out)
+            rest = cdr(rest)
+        } elif escape(char_at(rest, 1)) != no_escape {
+            out = cons(escape(char_at(rest, 1)), out)
+            rest = drop(rest, 2)
+        } else {
+            return cons([bad_kind, "a bad escape", line], [])
+        }
+    }
+    if rest == [] {
+        return cons([bad_kind, "an unclosed string", line], [])
+    } else {
+        return cons([string_kind, reverse(out), line], cdr(rest))
+    }
+}
+
+def close_character(char, rest, line) {
+    if char == no_escape or char_at(rest, 0) != '\'' {
+        return cons([bad_kind, "a bad character", line], [])
+    } else {
+        return cons([number_kind, digits(char), line], cdr(rest))
+    }
+}
+
+def scan_character(source, line) {
+    if char_at(source, 1) == '\\' {
+        return close_character(escape(char_at(source, 2)), drop(source, 3), line)
+    } else {
+        return close_character(char_at(source, 1), drop(source, 2), line)
+    }
+}
+
+def scan_symbol(source, line) {
+    if contains("=!<>", car(source)) and char_at(source, 1) == '=' {
+        return cons([symbol_kind, [car(source), '='], line], drop(source, 2))
+    } else {
+        return cons([symbol_kind, [car(source)], line], cdr(source))
+    }
+}
+
+def scan(source, line) {
+    char = car(source)
+    if letter(char) {
+        end = word_end(source)
+        return cons([name_kind, between(source, end), line], end)
+    } elif digit(char) {
+        end = number_end(source)
+        return cons([number_kind, digits(number(between(source, end))), line], end)
+    } elif char == '"' {
+        return scan_string(source, line)
+    } elif char == '\'' {
+        return scan_character(source, line)
+    } else {
+        return scan_symbol(source, line)
+    }
+}
+
+def lex(source) {
+    tokens = []
+    rest = source
+    line = 1
+    while rest != [] {
+        if contains(" \t\r\n", car(rest)) {
+            line = line + (car(rest) == '\n')
+            rest = cdr(rest)
+        } elif car(rest) == '#' {
+            rest = line_end(rest)
+        } else {
+            scanned = scan(rest, line)
+            tokens = cons(car(scanned), tokens)
+            line = line + lines_between(rest, cdr(scanned))
+            rest = cdr(scanned)
+        }
+    }
+    return reverse(cons([end_kind, "the end", line], tokens))
+}
+
+def kind_of(token) {
+    return token[0]
+}
+
+def text_of(token) {
+    return token[1]
+}
+
+def line_of(token) {
+    return token[2]
+}
+
+# every parse function returns cons(node, the tokens left)
+# after a problem the only token left is the problem
+
+def ended(tokens) {
+    return kind_of(car(tokens)) == end_kind or kind_of(car(tokens)) == problem_kind
+}
+
+def next_is(tokens, text) {
+    kind = kind_of(car(tokens))
+    return (kind == name_kind or kind == symbol_kind) and equal(text_of(car(tokens)), text)
+}
+
+def next_is_name(tokens) {
+    words = ["const", "def", "if", "elif", "else", "while", "return", "and", "or", "not"]
+    return kind_of(car(tokens)) == name_kind and not contains_text(words, text_of(car(tokens)))
+}
+
+def report(tokens, wanted) {
+    token = car(tokens)
+    if kind_of(token) == problem_kind {
+        return tokens
+    } else {
+        return [[problem_kind, join(["line ", digits(line_of(token)), ": expected ", wanted, " but found ", text_of(token)])]]
+    }
+}
+
+def expect(tokens, text) {
+    if next_is(tokens, text) {
+        return cdr(tokens)
+    } else {
+        return report(tokens, text)
+    }
+}
+
+def parse_name(tokens) {
+    if next_is_name(tokens) {
+        return tokens
+    } else {
+        return cons(car(tokens), report(tokens, "a name"))
+    }
+}
+
+def parse_program(tokens) {
+    constants = []
+    functions = []
+    rest = tokens
+    while not ended(rest) {
+        if next_is(rest, "const") {
+            constant = parse_constant(cdr(rest))
+            constants = cons(car(constant), constants)
+            rest = cdr(constant)
+        } else {
+            function = parse_function(rest)
+            functions = cons(car(function), functions)
+            rest = cdr(function)
+        }
+    }
+    return cons([reverse(constants), reverse(functions)], rest)
+}
+
+def parse_constant(tokens) {
+    name = parse_name(tokens)
+    rest = expect(cdr(name), "=")
+    if next_is(rest, "-") {
+        value = parse_number(cdr(rest))
+        return cons([car(name), [negative_node, car(value)]], cdr(value))
+    } else {
+        value = parse_number(rest)
+        return cons([car(name), car(value)], cdr(value))
+    }
+}
+
+def parse_number(tokens) {
+    node = [number_node, text_of(car(tokens))]
+    if kind_of(car(tokens)) == number_kind {
+        return cons(node, cdr(tokens))
+    } else {
+        return cons(node, report(tokens, "a number"))
+    }
+}
+
+def parse_function(tokens) {
+    name = parse_name(expect(tokens, "def"))
+    params = parse_params(expect(cdr(name), "("))
+    body = parse_block(cdr(params))
+    return cons([car(name), car(params), car(body)], cdr(body))
+}
+
+def parse_params(tokens) {
+    out = []
+    rest = tokens
+    while not next_is(rest, ")") and not ended(rest) {
+        name = parse_name(rest)
+        out = cons(car(name), out)
+        rest = cdr(name)
+        if not next_is(rest, ")") {
+            rest = expect(rest, ",")
+        }
+    }
+    return cons(reverse(out), expect(rest, ")"))
+}
+
+def parse_block(tokens) {
+    out = []
+    rest = expect(tokens, "{")
+    while not next_is(rest, "}") and not ended(rest) {
+        statement = parse_statement(rest)
+        out = cons(car(statement), out)
+        rest = cdr(statement)
+    }
+    return cons(reverse(out), expect(rest, "}"))
+}
+
+def parse_statement(tokens) {
+    if next_is(tokens, "return") {
+        value = parse_expression(cdr(tokens))
+        return cons([return_node, car(value)], cdr(value))
+    } elif next_is(tokens, "while") {
+        condition = parse_expression(cdr(tokens))
+        body = parse_block(cdr(condition))
+        return cons([while_node, car(condition), car(body)], cdr(body))
+    } elif next_is(tokens, "if") {
+        return parse_branch(tokens)
+    } else {
+        name = parse_name(tokens)
+        if next_is(cdr(name), "=") {
+            value = parse_expression(cdr(cdr(name)))
+            return cons([assign_node, car(name), car(value)], cdr(value))
+        } else {
+            arguments = parse_items(expect(cdr(name), "("), ")")
+            return cons([call_node, car(name), car(arguments)], cdr(arguments))
+        }
+    }
+}
+
+def parse_branch(tokens) {
+    condition = parse_expression(cdr(tokens))
+    body = parse_block(cdr(condition))
+    rest = cdr(body)
+    if next_is(rest, "elif") {
+        other = parse_branch(rest)
+        return cons([if_node, car(condition), car(body), [car(other)]], cdr(other))
+    } elif next_is(rest, "else") {
+        other = parse_block(cdr(rest))
+        return cons([if_node, car(condition), car(body), car(other)], cdr(other))
+    } else {
+        return cons([if_node, car(condition), car(body), []], rest)
+    }
+}
+
+def parse_items(tokens, close) {
+    out = []
+    rest = tokens
+    while not next_is(rest, close) and not ended(rest) {
+        value = parse_expression(rest)
+        out = cons(car(value), out)
+        rest = cdr(value)
+        if not next_is(rest, close) {
+            rest = expect(rest, ",")
+        }
+    }
+    return cons(reverse(out), expect(rest, close))
+}
+
+def level(token) {
+    if kind_of(token) != name_kind and kind_of(token) != symbol_kind {
+        return 0
+    } elif equal(text_of(token), "or") {
+        return 1
+    } elif equal(text_of(token), "and") {
+        return 2
+    } elif contains_text(["==", "!=", "<", ">", "<=", ">="], text_of(token)) {
+        return 3
+    } elif contains_text(["+", "-"], text_of(token)) {
+        return 4
+    } elif contains_text(["*", "/", "%"], text_of(token)) {
+        return 5
+    } else {
+        return 0
+    }
+}
+
+def parse_expression(tokens) {
+    return parse_binary(tokens, 1)
+}
+
+def parse_binary(tokens, least) {
+    left = parse_prefix(tokens)
+    while level(car(cdr(left))) >= least {
+        operator = car(cdr(left))
+        right = parse_binary(cdr(cdr(left)), level(operator) + 1)
+        left = cons([binary_node, text_of(operator), car(left), car(right)], cdr(right))
+    }
+    return left
+}
+
+def parse_prefix(tokens) {
+    if next_is(tokens, "not") {
+        value = parse_binary(cdr(tokens), 3)
+        return cons([not_node, car(value)], cdr(value))
+    } elif next_is(tokens, "-") {
+        value = parse_prefix(cdr(tokens))
+        return cons([negative_node, car(value)], cdr(value))
+    } else {
+        return parse_indexed(tokens)
+    }
+}
+
+def parse_indexed(tokens) {
+    out = parse_primary(tokens)
+    while next_is(cdr(out), "[") {
+        count = parse_expression(cdr(cdr(out)))
+        out = cons([index_node, car(out), car(count)], expect(cdr(count), "]"))
+    }
+    return out
+}
+
+def parse_primary(tokens) {
+    token = car(tokens)
+    if kind_of(token) == number_kind {
+        return parse_number(tokens)
+    } elif kind_of(token) == string_kind {
+        return cons([string_node, text_of(token)], cdr(tokens))
+    } elif next_is(tokens, "(") {
+        inner = parse_expression(cdr(tokens))
+        return cons(car(inner), expect(cdr(inner), ")"))
+    } elif next_is(tokens, "[") {
+        items = parse_items(cdr(tokens), "]")
+        return cons([list_node, car(items)], cdr(items))
+    } elif next_is_name(tokens) {
+        if next_is(cdr(tokens), "(") {
+            arguments = parse_items(cdr(cdr(tokens)), ")")
+            return cons([call_node, token, car(arguments)], cdr(arguments))
+        } else {
+            return cons([variable_node, token], cdr(tokens))
+        }
+    } else {
+        return cons([variable_node, token], report(tokens, "an expression"))
+    }
+}
+
+# known is [constants, arities], both lists of cons(name, value)
+# every check function returns a problem, or [] when there is none
+
+def find(entries, text) {
+    rest = entries
+    while rest != [] and not equal(car(car(rest)), text) {
+        rest = cdr(rest)
+    }
+    if rest == [] {
+        return []
+    } else {
+        return car(rest)
+    }
+}
+
+def constant_of(known, name) {
+    return find(known[0], text_of(name))
+}
+
+def arity_of(known, name) {
+    return find(known[1], text_of(name))
+}
+
+def complaint(name, message) {
+    return join(["line ", digits(line_of(name)), ": ", text_of(name), " ", message])
+}
+
+def define(name, known) {
+    if constant_of(known, name) != [] or arity_of(known, name) != [] {
+        return complaint(name, "is already defined")
+    } else {
+        return []
+    }
+}
+
+# these two return cons(problem, known)
+
+def know_constants(constants, before) {
+    known = before
+    rest = constants
+    while rest != [] {
+        name = car(rest)[0]
+        clash = define(name, known)
+        if clash != [] {
+            return cons(clash, known)
+        } else {
+            known = [cons(cons(text_of(name), car(rest)[1]), known[0]), known[1]]
+        }
+        rest = cdr(rest)
+    }
+    return cons([], known)
+}
+
+def know_functions(functions, before) {
+    known = before
+    rest = functions
+    while rest != [] {
+        name = car(rest)[0]
+        clash = define(name, known)
+        if clash != [] {
+            return cons(clash, known)
+        } else {
+            known = [known[0], cons(cons(text_of(name), length(car(rest)[1])), known[1])]
+        }
+        rest = cdr(rest)
+    }
+    return cons([], known)
+}
+
+def know(program) {
+    builtins = [cons("cons", 2), cons("car", 1), cons("cdr", 1), cons("puts", 1)]
+    constants = know_constants(program[0], [[], builtins])
+    if car(constants) != [] {
+        return constants
+    } else {
+        return know_functions(program[1], cdr(constants))
+    }
+}
+
+def check_program(program, known) {
+    rest = program[1]
+    while rest != [] {
+        problem = check_function(car(rest), known)
+        if problem != [] {
+            return problem
+        }
+        rest = cdr(rest)
+    }
+    start = find(known[1], "main")
+    if start != [] and cdr(start) == 1 {
+        return []
+    } else {
+        return "expected def main with one parameter"
+    }
+}
+
+def check_function(function, known) {
+    names = []
+    rest = function[1]
+    while rest != [] {
+        param = car(rest)
+        clash = define(param, known)
+        if clash != [] {
+            return clash
+        } elif contains_text(names, text_of(param)) {
+            return complaint(param, "is already defined")
+        } else {
+            names = cons(text_of(param), names)
+        }
+        rest = cdr(rest)
+    }
+    return check_block(function[2], names, straight, known)
+}
+
+def check_block(block, outer, place, known) {
+    names = outer
+    rest = block
+    while rest != [] {
+        statement = car(rest)
+        problem = check_statement(statement, names, place, known)
+        if problem != [] {
+            return problem
+        } elif statement[0] == assign_node {
+            names = cons(text_of(statement[1]), names)
+        }
+        rest = cdr(rest)
+    }
+    return []
+}
+
+def check_statement(statement, names, place, known) {
+    kind = statement[0]
+    if kind == assign_node {
+        problem = check_expression(statement[2], names, known)
+        if problem != [] {
+            return problem
+        } elif contains_text(names, text_of(statement[1])) and place == straight {
+            return complaint(statement[1], "is assigned again outside a loop")
+        } else {
+            return define(statement[1], known)
+        }
+    } elif kind == return_node {
+        return check_expression(statement[1], names, known)
+    } elif kind == while_node {
+        problem = check_expression(statement[1], names, known)
+        if problem != [] {
+            return problem
+        } else {
+            return check_block(statement[2], names, loop, known)
+        }
+    } elif kind == if_node {
+        first = check_expression(statement[1], names, known)
+        second = check_block(statement[2], names, place, known)
+        if first != [] {
+            return first
+        } elif second != [] {
+            return second
+        } else {
+            return check_block(statement[3], names, place, known)
+        }
+    } else {
+        return check_expression(statement, names, known)
+    }
+}
+
+def check_expression(node, names, known) {
+    kind = node[0]
+    if kind == number_node or kind == string_node {
+        return []
+    } elif kind == variable_node {
+        if contains_text(names, text_of(node[1])) or constant_of(known, node[1]) != [] {
+            return []
+        } else {
+            return complaint(node[1], "is not defined")
+        }
+    } elif kind == call_node {
+        arity = arity_of(known, node[1])
+        if arity == [] {
+            return complaint(node[1], "is not a function")
+        } elif cdr(arity) != length(node[2]) {
+            return complaint(node[1], "has the wrong number of arguments")
+        } else {
+            return check_all(node[2], names, known)
+        }
+    } elif kind == list_node {
+        return check_all(node[1], names, known)
+    } elif kind == binary_node {
+        return check_all([node[2], node[3]], names, known)
+    } else {
+        return check_all(cdr(node), names, known)
+    }
+}
+
+def check_all(nodes, names, known) {
+    rest = nodes
+    while rest != [] {
+        problem = check_expression(car(rest), names, known)
+        if problem != [] {
+            return problem
+        }
+        rest = cdr(rest)
+    }
+    return []
+}
+
+def prelude() {
+    return "import sys
+
+class Cell:
+    def __init__(self, car, cdr):
+        self.car = car
+        self.cdr = cdr
+
+def cons_(car, cdr):
+    return Cell(car, cdr)
+
+def car_(cell):
+    return cell.car
+
+def cdr_(cell):
+    return cell.cdr
+
+def puts_(text):
+    out = []
+    while text != 0:
+        out.append(chr(text.car))
+        text = text.cdr
+    print(''.join(out))
+    return 0
+
+def linked(values):
+    out = 0
+    for value in reversed(values):
+        out = Cell(value, out)
+    return out
+
+def string(value):
+    return linked(list(map(ord, value)))
+
+def index(cells, count):
+    for step in range(count):
+        cells = cells.cdr
+    return cells.car
+
+"
+}
+
+def emit_program(program, known) {
+    out = [prelude()]
+    rest = program[1]
+    while rest != [] {
+        out = cons(emit_function(car(rest), known), out)
+        rest = cdr(rest)
+    }
+    return join(reverse(cons("sys.exit(main_(linked(list(map(string, sys.argv[1:])))))", out)))
+}
+
+def emit_function(function, known) {
+    params = []
+    rest = reverse(function[1])
+    while rest != [] {
+        params = cons(emit_name(car(rest)), params)
+        rest = cdr(rest)
+    }
+    return join(["def ", emit_name(function[0]), "(", separated(params), "):\n", emit_block(function[2], "    ", known), "    return 0\n\n"])
+}
+
+def emit_name(name) {
+    return append(text_of(name), "_")
+}
+
+def emit_block(block, indent, known) {
+    if block == [] {
+        return append(indent, "pass\n")
+    } else {
+        out = []
+        rest = block
+        while rest != [] {
+            out = cons(append(indent, emit_statement(car(rest), indent, known)), out)
+            rest = cdr(rest)
+        }
+        return join(reverse(out))
+    }
+}
+
+def emit_statement(statement, indent, known) {
+    inner = append(indent, "    ")
+    kind = statement[0]
+    if kind == assign_node {
+        return join([emit_name(statement[1]), " = ", emit(statement[2], known), "\n"])
+    } elif kind == return_node {
+        return join(["return ", emit(statement[1], known), "\n"])
+    } elif kind == while_node {
+        return join(["while ", emit(statement[1], known), " != 0:\n", emit_block(statement[2], inner, known)])
+    } elif kind == if_node {
+        yes = join(["if ", emit(statement[1], known), " != 0:\n", emit_block(statement[2], inner, known)])
+        return join([yes, indent, "else:\n", emit_block(statement[3], inner, known)])
+    } else {
+        return append(emit(statement, known), "\n")
+    }
+}
+
+def emit(node, known) {
+    kind = node[0]
+    if kind == number_node {
+        return node[1]
+    } elif kind == string_node {
+        return join(["string(\"", quoted(node[1]), "\")"])
+    } elif kind == variable_node {
+        constant = constant_of(known, node[1])
+        if constant == [] {
+            return emit_name(node[1])
+        } else {
+            return emit(cdr(constant), known)
+        }
+    } elif kind == call_node {
+        return join([emit_name(node[1]), "(", emit_all(node[2], known), ")"])
+    } elif kind == list_node {
+        return join(["linked([", emit_all(node[1], known), "])"])
+    } elif kind == index_node {
+        return join(["index(", emit(node[1], known), ", ", emit(node[2], known), ")"])
+    } elif kind == negative_node {
+        return join(["(-", emit(node[1], known), ")"])
+    } elif kind == not_node {
+        return join(["int(", emit(node[1], known), " == 0)"])
+    } else {
+        return emit_binary(node[1], emit(node[2], known), emit(node[3], known))
+    }
+}
+
+def emit_binary(operator, left, right) {
+    if contains_text(["or", "and"], operator) {
+        return join(["int(", left, " != 0 ", operator, " ", right, " != 0)"])
+    } elif equal(operator, "/") {
+        return join(["(", left, " // ", right, ")"])
+    } elif contains_text(["+", "-", "*", "%"], operator) {
+        return join(["(", left, " ", operator, " ", right, ")"])
+    } else {
+        return join(["int(", left, " ", operator, " ", right, ")"])
+    }
+}
+
+def quote(char) {
+    if char == '\n' {
+        return "\\n"
+    } elif char == '\t' {
+        return "\\t"
+    } elif char == '\r' {
+        return "\\r"
+    } elif char == '\\' or char == '"' {
+        return ['\\', char]
+    } else {
+        return [char]
+    }
+}
+
+def quoted(text) {
+    out = []
+    rest = reverse(text)
+    while rest != [] {
+        out = append(quote(car(rest)), out)
+        rest = cdr(rest)
+    }
+    return out
+}
+
+def emit_all(nodes, known) {
+    out = []
+    rest = nodes
+    while rest != [] {
+        out = cons(emit(car(rest), known), out)
+        rest = cdr(rest)
+    }
+    return separated(reverse(out))
+}
+
+def compile(source) {
+    parsed = parse_program(lex(source))
+    if kind_of(car(cdr(parsed))) == problem_kind {
+        puts(text_of(car(cdr(parsed))))
+        return 1
+    } else {
+        known = know(car(parsed))
+        problem = check_known(car(parsed), known)
+        if problem != [] {
+            puts(problem)
+            return 1
+        } else {
+            puts(emit_program(car(parsed), cdr(known)))
+            return 0
+        }
+    }
+}
+
+def check_known(program, known) {
+    if car(known) != [] {
+        return car(known)
+    } else {
+        return check_program(program, cdr(known))
+    }
+}
+
+def main(args) {
+    return compile(args[0])
+}
